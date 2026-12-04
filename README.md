@@ -1,6 +1,9 @@
 # PPE-detection-and-area-monitoring-system
-commandes de configuration :
-python -m venv venv
-venv\Scripts\activate
+## Installation
+
+```bash
+python -m venv venvv
+venvv\Scripts\activate
 pip install -r requirements.txt
 python app.py
+```
