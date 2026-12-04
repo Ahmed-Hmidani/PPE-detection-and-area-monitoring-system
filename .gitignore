@@ -1,0 +1,5 @@
+venvv/
+__pycache__/
+*.pyc
+alertes/
+yolov8n.pt

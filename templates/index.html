@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Détection des EPI en direct</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --sol: #E2E5E8;
+    --panneau: #F6F7F8;
+    --encre: #1A1E22;
+    --encre-douce: #555E66;
+    --filet: #C8CDD2;
+    --jaune: #FFC800;
+    --rouge: #D3202F;
+    --vert: #187A42;
+    --bleu: #0A5AA8;
+    --orange: #FF8C00;
+    --cadre: #14171A;
+    --titre: "Barlow Condensed", "Arial Narrow", "Roboto Condensed", system-ui, sans-serif;
+    --corps: "Barlow", system-ui, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--sol); color: var(--encre);
+         font-family: var(--corps); font-size: 16px; line-height: 1.45; }
+
+  /* ---------- En-tête ---------- */
+  .entete { background: var(--encre); color: #fff; padding: 12px 20px;
+            display: flex; flex-wrap: wrap; gap: 12px 24px;
+            align-items: center; justify-content: space-between; }
+  .marque { display: flex; align-items: center; gap: 12px; }
+  .marque-icone { width: 36px; height: 36px; background: var(--jaune); border-radius: 4px;
+                  display: grid; place-items: center; }
+  .marque-icone svg { width: 24px; height: 24px; fill: var(--encre); }
+  h1 { margin: 0; font-family: var(--titre); font-weight: 600; font-size: 28px; line-height: 1; }
+  .entete-droite { display: flex; align-items: center; gap: 20px; }
+  .lien { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; }
+  .pastille { width: 10px; height: 10px; border-radius: 50%; background: #8A939B; flex: none; }
+  .lien.ok .pastille { background: #3DDC84; }
+  .lien.ko .pastille { background: #FF5A5F; }
+
+  /* ---------- Boutons ---------- */
+  .btn { font: 600 15px/1 var(--corps); min-height: 44px; padding: 0 16px; border-radius: 4px;
+         border: 1.5px solid transparent; cursor: pointer; }
+  .btn:focus-visible { outline: 3px solid var(--bleu); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn-primaire { background: var(--bleu); color: #fff; }
+  .btn-secondaire { background: transparent; border-color: var(--encre); color: var(--encre); }
+  .btn-danger { background: transparent; border-color: var(--rouge); color: var(--rouge); }
+  .btn-clair { background: transparent; border-color: #6B747C; color: #fff; }
+  .btn-clair[aria-pressed="true"] { background: #fff; color: var(--encre); border-color: #fff; }
+  .entete .btn:focus-visible { outline-color: var(--jaune); }
+
+  /* ---------- Mise en page ---------- */
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px;
+         padding: 20px; max-width: 1640px; margin: 0 auto; align-items: start; }
+
+  /* ---------- Écran vidéo ---------- */
+  .ecran { background: var(--cadre); border-radius: 6px; overflow: hidden; }
+  .etat { position: relative; display: flex; align-items: center; gap: 12px;
+          padding: 14px 20px; font-family: var(--titre); font-weight: 600; font-size: 26px;
+          line-height: 1.1; color: #fff; transition: background-color .2s; }
+  .etat.calme { background: var(--vert); }
+  .etat.alerte { background: var(--rouge); padding-bottom: 22px; }
+  .etat .pastille { width: 14px; height: 14px; background: #fff; }
+  .etat.alerte::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 8px;
+        background: repeating-linear-gradient(-45deg, var(--jaune) 0 12px, var(--encre) 12px 24px); }
+
+  .scene { position: relative; }
+  .scene.attente { min-height: 340px; }
+  .scene img { display: block; width: 100%; height: auto; }
+  .scene canvas { position: absolute; top: 0; left: 0; touch-action: none; pointer-events: none; }
+  .scene canvas.actif { pointer-events: auto; cursor: crosshair; }
+  .attente-flux { position: absolute; inset: 0; display: grid; place-items: center;
+                  padding: 24px; text-align: center; color: #AEB6BD; }
+  .invite { position: absolute; left: 12px; bottom: 12px; right: 12px; width: fit-content; max-width: calc(100% - 24px);
+            background: rgba(26, 30, 34, .9); color: #fff; padding: 8px 12px; border-radius: 4px;
+            font-size: 14px; pointer-events: none; }
+
+  /* ---------- Panneau latéral ---------- */
+  .panneau { background: var(--panneau); border-radius: 6px; border: 1px solid var(--filet); }
+  .section { padding: 20px; }
+  .section + .section { border-top: 1px solid var(--filet); }
+  h2 { margin: 0 0 12px; font-family: var(--titre); font-weight: 600; font-size: 22px; line-height: 1.1; }
+  .secondaire { color: var(--encre-douce); font-size: 14px; }
+
+  .compteur-ligne { display: flex; align-items: center; gap: 16px; }
+  .compteur { font-family: var(--titre); font-weight: 700; font-size: 60px; line-height: 1; min-width: 1ch; }
+
+  .zone-etat { display: flex; align-items: center; gap: 8px; font-weight: 600; margin-bottom: 6px; }
+  .zone-etat .pastille.active { background: var(--orange); }
+  .zone-etat .pastille.trace { background: var(--jaune); outline: 2px solid var(--encre); }
+  .boutons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+  #zoneMessage { margin: 10px 0 0; color: var(--rouge); font-weight: 500; font-size: 14px; }
+
+  #historique { list-style: none; margin: 0; padding: 0; }
+  #historique li { display: flex; gap: 12px; align-items: center; padding: 10px 0;
+                   border-bottom: 1px solid var(--filet); }
+  #historique li:last-child { border-bottom: 0; }
+  .vignette { padding: 0; border: 0; background: none; border-radius: 4px; cursor: zoom-in; flex: none; }
+  .vignette:focus-visible { outline: 3px solid var(--bleu); outline-offset: 2px; }
+  .vignette img { display: block; width: 84px; height: 56px; object-fit: cover; border-radius: 4px;
+                  background: var(--filet); }
+  .types { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .type { font-size: 13px; font-weight: 500; padding: 2px 8px; border-radius: 999px; }
+  .type.epi { background: #FBE3E5; color: #8F111C; }
+  .type.zone { background: #FFE7C2; color: #7A3F00; }
+
+  /* ---------- Photo agrandie ---------- */
+  dialog { border: 0; padding: 0; border-radius: 6px; max-width: min(960px, 94vw); background: var(--panneau); }
+  dialog::backdrop { background: rgba(20, 23, 26, .75); }
+  .dialog-corps { padding: 12px; }
+  dialog img { display: block; width: 100%; max-height: 74vh; object-fit: contain; border-radius: 4px; background: var(--cadre); }
+  .dialog-pied { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 12px; }
+
+  @media (max-width: 960px) {
+    main { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+    .etat { font-size: 22px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .etat { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<header class="entete">
+  <div class="marque">
+    <div class="marque-icone" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M4 16a8 8 0 0 1 16 0v1H4z"/><rect x="2" y="17.5" width="20" height="2.5" rx="1"/><rect x="10.5" y="4" width="3" height="6" rx="1"/></svg>
+    </div>
+    <h1>Détection des EPI en direct</h1>
+  </div>
+  <div class="entete-droite">
+    <span id="lien" class="lien"><span class="pastille"></span><span id="lienTexte">Connexion…</span></span>
+    <button id="son" class="btn btn-clair" type="button" aria-pressed="false">Activer le son</button>
+  </div>
+</header>
+
+<main>
+  <section class="ecran" aria-label="Flux vidéo">
+    <div id="etat" class="etat calme" role="status" aria-live="polite">
+      <span class="pastille"></span>
+      <span id="etatTexte">Aucune infraction en cours</span>
+    </div>
+    <div id="scene" class="scene attente">
+      <div id="attente" class="attente-flux"><span id="attenteTexte">En attente du flux vidéo…</span></div>
+      <img id="flux" src="/video_feed" alt="Flux vidéo de la caméra">
+      <canvas id="zoneCanvas" aria-label="Zone de tracé de la zone interdite"></canvas>
+      <div id="invite" class="invite" hidden>Cliquez sur la vidéo pour placer les sommets. Entrée valide la zone, Échap abandonne.</div>
+    </div>
+  </section>
+
+  <aside class="panneau">
+    <div class="section">
+      <div class="compteur-ligne">
+        <span id="compteur" class="compteur">0</span>
+        <div>
+          <div>alertes déclenchées</div>
+          <div id="derniere" class="secondaire">Aucune alerte depuis le démarrage</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <h2>Zone interdite</h2>
+      <div class="zone-etat"><span id="zonePastille" class="pastille"></span><span id="zoneEtat">Aucune zone</span></div>
+      <div id="zoneAide" class="secondaire"></div>
+      <div class="boutons">
+        <button id="btnTracer" class="btn btn-primaire" type="button">Tracer la zone</button>
+        <button id="btnValider" class="btn btn-primaire" type="button" hidden>Valider la zone</button>
+        <button id="btnAnnuler" class="btn btn-secondaire" type="button" hidden>Annuler le dernier point</button>
+        <button id="btnAbandonner" class="btn btn-secondaire" type="button" hidden>Abandonner</button>
+        <button id="btnEffacer" class="btn btn-danger" type="button" hidden>Effacer la zone</button>
+      </div>
+      <p id="zoneMessage" role="alert" hidden></p>
+    </div>
+
+    <div class="section">
+      <h2>Dernières infractions</h2>
+      <p id="vide" class="secondaire" style="margin:0">Aucune infraction enregistrée. Les prochaines apparaîtront ici avec leur photo.</p>
+      <ul id="historique"></ul>
+    </div>
+  </aside>
+</main>
+
+<dialog id="photoDialog" aria-label="Photo de l'infraction">
+  <div class="dialog-corps">
+    <img id="photoGrande" alt="Photo de l'infraction">
+    <div class="dialog-pied">
+      <span id="photoLegende"></span>
+      <button id="photoFermer" class="btn btn-secondaire" type="button">Fermer</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const flux = $("flux");
+  const scene = $("scene");
+  const canvas = $("zoneCanvas");
+  const ctx = canvas.getContext("2d");
+
+  let audio = null;
+  let sonActif = false;
+  let dernierId = null;
+  let signatureHistorique = "";
+  let points = [];          // sommets du tracé, en coordonnées relatives (0 à 1)
+  let dessin = false;       // vrai pendant le tracé
+  let zoneActive = false;   // vrai si le serveur a une zone enregistrée
+  let envoiEnCours = false;
+
+  /* ---------- Son ---------- */
+  function bip() {
+    if (!audio || !sonActif) return;
+    const t = audio.currentTime;
+    for (let i = 0; i < 3; i++) {
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.frequency.value = 1000;
+      g.gain.value = 0.3;
+      o.connect(g);
+      g.connect(audio.destination);
+      o.start(t + i * 0.4);
+      o.stop(t + i * 0.4 + 0.25);
+    }
+  }
+
+  $("son").addEventListener("click", (e) => {
+    if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
+    sonActif = !sonActif;
+    e.currentTarget.setAttribute("aria-pressed", String(sonActif));
+    e.currentTarget.textContent = sonActif ? "Couper le son" : "Activer le son";
+    if (sonActif) { audio.resume(); bip(); }
+  });
+
+  /* ---------- Connexion et flux vidéo ---------- */
+  function afficherLien(ok) {
+    $("lien").className = "lien " + (ok ? "ok" : "ko");
+    $("lienTexte").textContent = ok ? "En direct" : "Connexion perdue";
+  }
+
+  function verifierFlux() {
+    if (flux.naturalHeight > 0) {
+      scene.classList.remove("attente");
+      $("attente").hidden = true;
+    }
+  }
+
+  flux.addEventListener("error", () => {
+    scene.classList.add("attente");
+    $("attente").hidden = false;
+    $("attenteTexte").textContent = "Flux vidéo indisponible. Vérifiez la caméra et le terminal du serveur.";
+    setTimeout(() => { flux.src = "/video_feed?t=" + Date.now(); }, 3000);
+  });
+
+  /* ---------- État, compteur, historique ---------- */
+  function afficherEtat(s) {
+    const derniere = s.historique[0];
+    const texte = s.alerte
+      ? "Infraction détectée : " + (derniere ? derniere.classes : "équipement manquant")
+      : "Aucune infraction en cours";
+    $("etat").className = "etat " + (s.alerte ? "alerte" : "calme");
+    if ($("etatTexte").textContent !== texte) $("etatTexte").textContent = texte;
+    $("derniere").textContent = derniere
+      ? "Dernière alerte à " + derniere.heure
+      : "Aucune alerte depuis le démarrage";
+  }
+
+  function afficherHistorique(liste) {
+    const signature = JSON.stringify(liste);
+    if (signature === signatureHistorique) return;
+    signatureHistorique = signature;
+
+    const ul = $("historique");
+    ul.replaceChildren();
+    $("vide").hidden = liste.length > 0;
+
+    liste.forEach((h) => {
+      const li = document.createElement("li");
+
+      const bouton = document.createElement("button");
+      bouton.type = "button";
+      bouton.className = "vignette";
+      bouton.setAttribute("aria-label", "Agrandir la photo de " + h.heure);
+      const miniature = document.createElement("img");
+      miniature.src = "/photos/" + encodeURIComponent(h.photo);
+      miniature.alt = "";
+      miniature.loading = "lazy";
+      bouton.append(miniature);
+      bouton.addEventListener("click", () => ouvrirPhoto(h));
+
+      const texte = document.createElement("div");
+      const heure = document.createElement("strong");
+      heure.textContent = h.heure;
+      const types = document.createElement("div");
+      types.className = "types";
+      h.classes.split(",").map((c) => c.trim()).filter(Boolean).forEach((c) => {
+        const puce = document.createElement("span");
+        puce.className = "type " + (c === "zone interdite" ? "zone" : "epi");
+        puce.textContent = c;
+        types.append(puce);
+      });
+      texte.append(heure, types);
+
+      li.append(bouton, texte);
+      ul.append(li);
+    });
+  }
+
+  async function majStatut() {
+    try {
+      const rep = await fetch("/status", { cache: "no-store" });
+      const s = await rep.json();
+      afficherLien(true);
+      afficherEtat(s);
+      $("compteur").textContent = s.nb_alertes;
+      if (dernierId !== null && s.alerte_id !== dernierId) bip();
+      dernierId = s.alerte_id;
+      afficherHistorique(s.historique);
+    } catch (err) {
+      afficherLien(false);
+    }
+    verifierFlux();
+  }
+
+  /* ---------- Photo agrandie ---------- */
+  const dialogue = $("photoDialog");
+  function ouvrirPhoto(h) {
+    $("photoGrande").src = "/photos/" + encodeURIComponent(h.photo);
+    $("photoLegende").textContent = h.heure + " : " + h.classes;
+    dialogue.showModal();
+  }
+  $("photoFermer").addEventListener("click", () => dialogue.close());
+  dialogue.addEventListener("click", (e) => { if (e.target === dialogue) dialogue.close(); });
+
+  /* ---------- Zone interdite ---------- */
+  function ajuster() {
+    const w = flux.clientWidth, h = flux.clientHeight;
+    canvas.width = w;
+    canvas.height = h;
+    canvas.style.width = w + "px";
+    canvas.style.height = h + "px";
+    redessiner();
+  }
+  new ResizeObserver(() => { ajuster(); verifierFlux(); }).observe(flux);
+
+  function redessiner() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (!points.length) return;
+    const px = points.map(([x, y]) => [x * canvas.width, y * canvas.height]);
+    ctx.beginPath();
+    px.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+    if (px.length >= 3) {
+      ctx.closePath();
+      ctx.fillStyle = "rgba(255,140,0,0.25)";
+      ctx.fill();
+    }
+    ctx.strokeStyle = "#ff8c00";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    px.forEach(([x, y]) => {
+      ctx.beginPath();
+      ctx.arc(x, y, 6, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#1A1E22";
+      ctx.stroke();
+    });
+  }
+
+  function rendreZone() {
+    const nb = points.length;
+    $("btnTracer").hidden = dessin;
+    $("btnTracer").textContent = zoneActive ? "Redessiner la zone" : "Tracer la zone";
+    $("btnEffacer").hidden = dessin || !zoneActive;
+    $("btnValider").hidden = !dessin;
+    $("btnAnnuler").hidden = !dessin;
+    $("btnAbandonner").hidden = !dessin;
+    $("btnValider").disabled = nb < 3 || envoiEnCours;
+    $("btnAnnuler").disabled = nb === 0;
+    canvas.classList.toggle("actif", dessin);
+    $("invite").hidden = !dessin;
+
+    $("zonePastille").className = "pastille " + (dessin ? "trace" : zoneActive ? "active" : "");
+    $("zoneEtat").textContent = dessin ? "Tracé en cours" : zoneActive ? "Zone active" : "Aucune zone";
+
+    if (dessin) {
+      $("zoneAide").textContent = nb === 0
+        ? "Cliquez sur la vidéo pour placer le premier sommet."
+        : nb < 3
+          ? (nb === 1 ? "1 point placé" : nb + " points placés") + ". Il en faut au moins 3."
+          : nb + " points placés. Validez pour activer la zone.";
+    } else {
+      $("zoneAide").textContent = zoneActive
+        ? "Toute personne dont les pieds entrent dans la zone déclenche une alerte."
+        : "Aucune zone n'est définie. Tracez-la sur la vidéo pour surveiller un espace interdit.";
+    }
+  }
+
+  function message(texte) {
+    $("zoneMessage").textContent = texte || "";
+    $("zoneMessage").hidden = !texte;
+  }
+
+  async function envoyer(pts) {
+    const rep = await fetch("/zone", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ points: pts }),
+    });
+    return rep.ok;
+  }
+
+  function demarrerTrace() {
+    points = [];
+    dessin = true;
+    message("");
+    redessiner();
+    rendreZone();
+  }
+
+  function terminerTrace() {
+    dessin = false;
+    points = [];
+    redessiner();     // la zone validée est ensuite dessinée par le serveur sur la vidéo
+    rendreZone();
+  }
+
+  function retirerPoint() {
+    points.pop();
+    redessiner();
+    rendreZone();
+  }
+
+  async function valider() {
+    if (points.length < 3 || envoiEnCours) return;
+    envoiEnCours = true;
+    rendreZone();
+    try {
+      if (await envoyer(points)) {
+        zoneActive = true;
+        message("");
+        terminerTrace();
+      } else {
+        message("La zone n'a pas été enregistrée. Réessayez.");
+      }
+    } catch (err) {
+      message("La zone n'a pas été enregistrée. Le serveur ne répond pas.");
+    }
+    envoiEnCours = false;
+    rendreZone();
+  }
+
+  async function effacer() {
+    try {
+      if (await envoyer([])) {
+        zoneActive = false;
+        message("");
+      } else {
+        message("La zone n'a pas été effacée. Réessayez.");
+      }
+    } catch (err) {
+      message("La zone n'a pas été effacée. Le serveur ne répond pas.");
+    }
+    terminerTrace();
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!dessin) return;
+    const r = canvas.getBoundingClientRect();
+    points.push([(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]);
+    redessiner();
+    rendreZone();
+  });
+
+  $("btnTracer").addEventListener("click", demarrerTrace);
+  $("btnAnnuler").addEventListener("click", retirerPoint);
+  $("btnAbandonner").addEventListener("click", () => { message(""); terminerTrace(); });
+  $("btnValider").addEventListener("click", valider);
+  $("btnEffacer").addEventListener("click", effacer);
+
+  document.addEventListener("keydown", (e) => {
+    if (!dessin) return;
+    const surBouton = e.target.closest && e.target.closest("button");
+    if (e.key === "Enter" && !surBouton) { e.preventDefault(); valider(); }
+    else if (e.key === "Escape") { terminerTrace(); }
+    else if (e.key === "Backspace" && !surBouton) { e.preventDefault(); retirerPoint(); }
+  });
+
+  /* ---------- Démarrage ---------- */
+  fetch("/zone", { cache: "no-store" })
+    .then((r) => r.json())
+    .then((d) => { zoneActive = (d.points || []).length >= 3; rendreZone(); })
+    .catch(() => {});
+
+  rendreZone();
+  majStatut();
+  setInterval(majStatut, 500);
+</script>
+</body>
+</html>
