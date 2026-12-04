@@ -1,2 +1,6 @@
-# PPE-detection-system-and-area-monitoring-system
-A system for detecting security equipments and monitoring prohibited areas in industrial environments
+# PPE-detection-and-area-monitoring-system
+commandes de configuration :
+python -m venv venv
+venv\Scripts\activate
+pip install -r requirements.txt
+python app.py
